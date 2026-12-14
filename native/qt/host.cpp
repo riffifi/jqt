@@ -1,6 +1,8 @@
 #include "host.hpp"
 #include <QApplication>
 #include <QTimer>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QMessageBox>
 #include <QCloseEvent>
 #include <QMenu>
@@ -187,6 +189,52 @@ void Host::confirm(const QJsonObject &o)
     box->open();
 }
 
+void Host::fileDialog(const QJsonObject &o)
+{
+    if (dialogOpen) bad("a dialog is already open");
+    const auto id = str(o, "id");
+    const auto mode = str(o, "mode");
+    if (id.trimmed().isEmpty()) bad("file-dialog requires a nonempty id");
+    if (mode != "open" && mode != "save") bad("file-dialog mode must be open or save");
+    const bool save = mode == "save";
+    const auto title = str(o, "title", save ? "Save file" : "Open file");
+    const auto filter = str(o, "filter", "All files (*)");
+    const auto path = str(o, "path");
+    const auto suffix = str(o, "suffix");
+    if (path.contains(QChar::Null) || filter.contains(QChar::Null) ||
+        suffix.contains(QChar::Null) || suffix.contains('/') || suffix.contains('\\') || suffix.startsWith('.'))
+        bad("invalid file-dialog path, filter, or extension");
+    if (!save && !suffix.isEmpty()) bad("file-dialog suffix is available for save only");
+
+    auto *box = new QFileDialog(this, title);
+    box->setAcceptMode(save ? QFileDialog::AcceptSave : QFileDialog::AcceptOpen);
+    box->setFileMode(save ? QFileDialog::AnyFile : QFileDialog::ExistingFile);
+    box->setSupportedSchemes({QStringLiteral("file")});
+    box->setNameFilter(filter);
+    if (!suffix.isEmpty()) box->setDefaultSuffix(suffix);
+    if (!path.isEmpty()) {
+        const QFileInfo initial(path);
+        if (initial.isDir()) box->setDirectory(initial.absoluteFilePath());
+        else {
+            box->setDirectory(initial.absolutePath());
+            box->selectFile(initial.fileName());
+        }
+    }
+    box->setWindowModality(Qt::WindowModal);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    dialogOpen = true;
+    connect(box, &QFileDialog::finished, this, [this, box, id](int result) {
+        const auto files = box->selectedUrls();
+        const bool ok = result == QDialog::Accepted && files.size() == 1 && files.first().isLocalFile();
+        const auto selection = ok ? QFileInfo(files.first().toLocalFile()).absoluteFilePath() : QStringLiteral("");
+        QTimer::singleShot(0, this, [this, id, selection, ok] {
+            dialogOpen = false;
+            if (isVisible()) sendEvent(id, "file-dialog", selection, ok);
+        });
+    });
+    box->open();
+}
+
 void Host::apply(const QJsonArray &patches)
 {
     for (auto item : patches) {
@@ -197,6 +245,10 @@ void Host::apply(const QJsonArray &patches)
             forceClose = false;
             queue.clear();
             return;
+        }
+        if (o["action"].toString() == "file-dialog") {
+            fileDialog(o);
+            continue;
         }
         if (o["action"].toString() == "confirm") {
             confirm(o);
@@ -314,7 +366,7 @@ void Host::patch(QWidget *w, const QJsonObject &o)
         p->document()->setMarkdown(str(o, "markdown"), QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) | QTextDocument::MarkdownNoHTML);
 }
 
-void Host::sendEvent(const QString &id, const QString &kind, const QString &choice)
+void Host::sendEvent(const QString &id, const QString &kind, const QString &choice, bool accepted)
 {
     if (failed) return;
     QJsonObject values;
@@ -328,6 +380,7 @@ void Host::sendEvent(const QString &id, const QString &kind, const QString &choi
     const auto value = values.value(id);
     QJsonObject event {{ "id", id }, {"kind", kind}, {"values", values},
                        {"text", choice.isNull() ? value.toString(QStringLiteral("")) : choice}, {"index", value.toInt(-1)}, {"checked", value.toBool()}};
+    if (kind == "file-dialog") event.insert("accepted", accepted);
     if (!queue.isEmpty() && kind == "change" && queue.back()["kind"] == kind && queue.back()["id"] == id)
         queue.back() = event;
     else
