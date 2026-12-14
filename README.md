@@ -1,4 +1,4 @@
-# JQt 0.5.0
+# JQt 0.6.0
 
 Build desktop windows in Ject 1.0 using real Qt 6 Widgets. A small,
 C++ Qt runtime owns the event loop inside the Ject process; your layouts,
@@ -85,7 +85,7 @@ The vendored `native/ject-native` SDK is from the [Ject v1.0.0 JGUI
 package](https://github.com/riffifi/ject/tree/v1.0.0/packages/jgui/native/ject-native)
 and distributed under [the upstream MIT license](native/ject-native/LICENSE.md).
 
-JQt 0.5.0 is a small Widgets framework, not a binding for all of Qt.
+JQt 0.6.0 is a small Widgets framework, not a binding for all of Qt.
 Menus, dialogs, custom drawing, Qt Quick, bundling, and non-Linux
 verification are outside this release.
 
@@ -139,3 +139,28 @@ portable notation and must use Ctrl, Alt, or Meta; duplicate shortcuts
 and common editing or system chords are rejected. The menu bar does not
 replace your close guard: use the same save/discard logic when handling
 a Close menu action.
+
+### Open and save file pickers
+
+Open a native Qt file picker asynchronously from a handler:
+
+```ject
+if event.kind == "action" and event.id == "export"
+    return [{action:"file-dialog", id:"export-file", mode:"save",
+             title:"Export Markdown", filter:"Markdown (*.md)",
+             path:"note.md", suffix:"md"}]
+end
+if event.kind == "file-dialog" and event.id == "export-file" and event.accepted
+    # event.text is the chosen absolute filename. The app decides what to write.
+end
+```
+
+Use `mode:"open"` to choose one existing local file, or `mode:"save"` to
+choose a destination. The initial `path` may be a directory or a suggested
+filename; it does not grant filesystem access. `filter` is an optional Qt
+name filter. On save, the optional `suffix` adds a default extension when
+none was entered (write `md`, not `.md`). The result carries `accepted`,
+`text`, and the usual `values` snapshot. Cancellation sets `accepted:false`
+and an empty `text`. Only one modal can be open at a time. JQt does not
+read, create, or overwrite the chosen file. The calling app must handle I/O,
+race conditions, and its own overwrite policy.

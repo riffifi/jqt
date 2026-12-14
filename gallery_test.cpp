@@ -1,4 +1,7 @@
 #include "host.hpp"
+#include <QFileDialog>
+#include <QTemporaryDir>
+#include <QFile>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -139,6 +142,69 @@ int main(int argc, char **argv)
     if (!waitFor([&] { return !protectedWindow.isVisible(); }) || selection != "discard" || requests != 3) return 1;
     host.close();
     if (host.isVisible()) return 1; // No guard is the unchanged default.
+    QTemporaryDir directory;
+    if (!directory.isValid()) return 1;
+    const auto existing = directory.filePath("read me.md");
+    QFile markdown(existing);
+    if (!markdown.open(QIODevice::WriteOnly) || markdown.write("# Example") != 9) return 1;
+    markdown.close();
+    const auto destination = directory.filePath("new note.md");
+    int fileReplies = 0;
+    QJsonObject fileReply;
+    Host files([&](const QJsonObject &event) -> QJsonArray {
+        if (event["kind"].toString() == "file-dialog") {
+            ++fileReplies;
+            fileReply = event;
+        }
+        const auto id = event["id"].toString();
+        if (event["kind"].toString() != "click") return {};
+        if (id == "open") return {QJsonObject{{"action", "file-dialog"}, {"mode", "open"}, {"id", "open-note"},
+            {"title", "Open Markdown"}, {"filter", "Markdown (*.md)"}, {"path", existing}}};
+        if (id == "save") return {QJsonObject{{"action", "file-dialog"}, {"mode", "save"}, {"id", "save-note"},
+            {"filter", "Markdown (*.md)"}, {"path", directory.filePath("new note")}, {"suffix", "md"}}};
+        return {};
+    });
+    const auto fileSpec = QJsonDocument::fromJson(R"({"title":"Files","body":{"type":"row","children":[
+          {"type":"button","id":"open","text":"Open"},{"type":"button","id":"save","text":"Save"}]}})");
+    files.start(fileSpec.object());
+    auto pick = [&](const QString &widgetId) -> QFileDialog* {
+        QTest::mouseClick(files.widget(widgetId), Qt::LeftButton);
+        if (!waitFor([&] { return files.findChild<QFileDialog*>() != nullptr; })) return nullptr;
+        return files.findChild<QFileDialog*>();
+    };
+    auto *picker = pick("open");
+    if (!picker || picker->fileMode() != QFileDialog::ExistingFile) return 1;
+    auto *buttons = picker->findChild<QDialogButtonBox*>();
+    if (!buttons || !buttons->button(QDialogButtonBox::Open)) return 1;
+    QTest::mouseClick(buttons->button(QDialogButtonBox::Open), Qt::LeftButton);
+    if (!waitFor([&] { return fileReplies == 1; }) || fileReply["text"].toString() != existing ||
+        !fileReply["accepted"].toBool() || fileReply["id"].toString() != "open-note") return 1;
+
+    picker = pick("save");
+    if (!picker || picker->acceptMode() != QFileDialog::AcceptSave) return 1;
+    buttons = picker->findChild<QDialogButtonBox*>();
+    if (!buttons || !buttons->button(QDialogButtonBox::Save)) return 1;
+    QTest::mouseClick(buttons->button(QDialogButtonBox::Save), Qt::LeftButton);
+    if (!waitFor([&] { return fileReplies == 2; }) || fileReply["text"].toString() != destination ||
+        !fileReply["accepted"].toBool() || QFileInfo::exists(destination)) return 1;
+
+    picker = pick("open");
+    if (!picker) return 1;
+    QTest::keyClick(picker, Qt::Key_Escape);
+    if (!waitFor([&] { return fileReplies == 3; }) || fileReply["accepted"].toBool() ||
+        !fileReply["text"].isString() || !fileReply["text"].toString().isEmpty()) return 1;
+    files.close();
+    for (const bool duplicate : {false, true}) {
+        Host rejected([duplicate](const QJsonObject &event) -> QJsonArray {
+            if (event["kind"].toString() != "ready") return {};
+            const QJsonObject dialog{{"action","file-dialog"},{"id","test"},{"mode",duplicate ? "open" : "invalid"}};
+            return duplicate ? QJsonArray{dialog, dialog} : QJsonArray{dialog};
+        });
+        rejected.start(fileSpec.object());
+        const auto expected = duplicate ? "a dialog is already open" : "file-dialog mode must be open or save";
+        if (!waitFor([&] { return rejected.error() == expected; })) return 1;
+        rejected.close();
+    }
     qInfo("Native Qt gallery click-and-change flow passed");
     return 0;
 }
