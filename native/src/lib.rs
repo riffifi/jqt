@@ -11,6 +11,7 @@ type Callback = unsafe extern "C" fn(*mut c_void, *const c_char, usize, *mut *co
 type SaveError = unsafe extern "C" fn(*mut c_void, *const c_char, usize);
 
 extern "C" {
+    fn jqt_lock_workspace(path: *const c_char, len: usize, output: SaveError, save_error: SaveError, context: *mut c_void) -> c_int;
     fn jqt_run(spec: *const c_char, spec_len: usize, style: *const c_char, style_len: usize,
                callback: Callback, save_error: SaveError, context: *mut c_void) -> c_int;
 }
@@ -68,6 +69,16 @@ impl Drop for Running {
 }
 
 fn call(function: &str, args: Vec<Value>, host: *const HostV1) -> Result<Value, String> {
+    if function == "lock_workspace" {
+        let path = args.first().and_then(Value::as_str).ok_or("lock_workspace requires a path string")?;
+        if path.len() > 32768 { return Err("workspace path too long".into()); }
+        let mut context = Context { host, callback: None, response: Vec::new(), error: None };
+        let status = unsafe {
+            jqt_lock_workspace(path.as_ptr().cast(), path.len(), save_error, save_error, (&mut context as *mut Context).cast())
+        };
+        let result = context.error.ok_or("Qt did not return a workspace path")?;
+        return if status == 0 { Ok(Value::String(result)) } else { Err(result) };
+    }
     if function != "run" { return Err(format!("unknown JQt function: {function}")); }
     let spec = args.first().filter(|v| v.is_object()).ok_or("run requires a window specification")?;
     let callback = match args.get(1) {
@@ -88,4 +99,4 @@ fn call(function: &str, args: Vec<Value>, host: *const HostV1) -> Result<Value, 
     if status == 0 { Ok(Value::Null) } else { Err(context.error.unwrap_or_else(|| "Qt host failed".into())) }
 }
 
-ject_native::ject_plugin_v2!("jqt", ["run"], call);
+ject_native::ject_plugin_v2!("jqt", ["run", "lock_workspace"], call);
