@@ -4,11 +4,14 @@ import "system" as system
 let capture_path = system.env("JQT_GALLERY_CAPTURE")
 
 fn update(event)
+    if event.kind == "activate" and event.id == "templates"
+        return [{id: "note", line: 1, focus: true}, {id: "status", text: "Focused the Markdown editor"}]
+    end
     if event.kind == "action" and event.id == "refresh-preview"
         return [{id: "preview", markdown: "## " + event.values.title + "\n\n" + event.values.note}, {id: "status", text: "Preview refreshed from menu"}]
     end
     if event.kind == "ready" and capture_path != nil and capture_path != ""
-        return [{action: "capture", path: capture_path}, {action: "close"}]
+        return [{id: "note", line: 1}, {action: "capture", path: capture_path}, {action: "close"}]
     end
     if event.id == "apply" and event.kind == "click"
         let suffix = ""
@@ -30,13 +33,16 @@ fn update(event)
     return []
 end
 
+let templates = qt.listbox("templates", ["Blank note", "Weekly review"], 0)
+templates.activate = true
+
 qt.run({title: "JQt Widget Gallery", width: 800, height: 460,
         menus: [{title: "&View", items: [{id: "refresh-preview", text: "&Refresh preview", shortcut: "Ctrl+R"}]}],
         status_bar: {message: qt.label("status", "Choose a template or edit the draft"), stats: [qt.label("backend", "Qt Widgets")]},
         body: qt.splitter([
     qt.column([
         qt.label("sidebar", "Templates"),
-        qt.stretch(qt.listbox("templates", ["Blank note", "Weekly review"], 0), 1)
+        qt.stretch(templates, 1)
     ]),
     qt.column([
         qt.label("title-caption", "Title"),
