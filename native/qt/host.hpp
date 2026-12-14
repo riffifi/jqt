@@ -1,5 +1,6 @@
 #pragma once
 #include <QMainWindow>
+#include <QAction>
 #include <QTextBrowser>
 #include <QQueue>
 #include <QJsonObject>
@@ -27,9 +28,11 @@ private:
     Callback callback;
     QString failure;
     QHash<QString,QWidget*> widgets;
+    QHash<QString,QAction*> menuActions;
     QQueue<QJsonObject> queue;
     bool built = false, pending = false, failed = false;
     bool confirmClose = false, closeQueued = false, forceClose = false, dialogOpen = false;
+    void buildMenus(const QJsonArray &menus);
     void confirm(const QJsonObject &obj);
     void apply(const QJsonArray &patches);
     void fail(const QString &reason);

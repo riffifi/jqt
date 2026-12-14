@@ -3,6 +3,10 @@
 #include <QTimer>
 #include <QMessageBox>
 #include <QCloseEvent>
+#include <QMenu>
+#include <QMenuBar>
+#include <QKeySequence>
+#include <QSet>
 #include <QLabel>
 #include <QListWidget>
 #include <QLineEdit>
@@ -63,6 +67,7 @@ void Host::start(const QJsonObject &spec) {
     setWindowTitle(str(spec, "title", "JQt"));
     resize(integer(spec, "width", 800, 1, 10000), integer(spec, "height", 600, 1, 10000));
     setCentralWidget(build(object(spec["body"]), 0));
+    if (spec.contains("menus")) buildMenus(array(spec, "menus"));
     built = true;
     show();
     QTimer::singleShot(0, this, [this] { sendEvent({}, "ready"); });
@@ -75,6 +80,56 @@ void Host::fail(const QString &reason)
     failure = reason;
     qCritical().noquote() << "jqt:" << reason;
     QCoreApplication::exit(1);
+}
+
+void Host::buildMenus(const QJsonArray &menus)
+{
+    if (menus.size() > 32) bad("too many menus");
+    QSet<QString> shortcuts;
+    // Leave common editing and window-manager chords to the widgets/window.
+    const QSet<QString> reserved{"Ctrl+A", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z",
+        "Ctrl+Y", "Ctrl+Shift+Z", "Ctrl+Insert", "Shift+Insert", "Shift+Delete",
+        "Alt+F4", "Alt+Space"};
+    auto *bar = menuBar();
+    bar->setNativeMenuBar(false);
+    for (const auto &entry : menus) {
+        const auto menuSpec = object(entry);
+        const auto title = str(menuSpec, "title");
+        if (title.trimmed().isEmpty()) bad("menu title is required");
+        auto *menu = bar->addMenu(title);
+        const auto items = array(menuSpec, "items");
+        if (items.size() > 128) bad("too many items in one menu");
+        for (const auto &entry : items) {
+            const auto item = object(entry);
+            if (item.contains("separator") && boolean(item, "separator")) {
+                if (item.size() != 1) bad("menu separator cannot have other fields");
+                menu->addSeparator();
+                continue;
+            }
+            const auto id = str(item, "id");
+            const auto text = str(item, "text");
+            if (id.trimmed().isEmpty() || text.trimmed().isEmpty() || menuActions.contains(id))
+                bad("empty or duplicate menu action id, or empty action text");
+            auto *action = menu->addAction(text);
+            action->setObjectName(id);
+            menuActions.insert(id, action);
+            if (item.contains("enabled")) action->setEnabled(boolean(item, "enabled"));
+            const auto key = str(item, "shortcut");
+            if (!key.isEmpty()) {
+                const auto seq = QKeySequence::fromString(key, QKeySequence::PortableText);
+                const auto canonical = seq.toString(QKeySequence::PortableText);
+                const auto mods = seq[0].keyboardModifiers();
+                if (seq.count() != 1 || seq[0].key() == Qt::Key_unknown ||
+                    (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) == 0 ||
+                    canonical.isEmpty() || shortcuts.contains(canonical) || reserved.contains(canonical))
+                    bad("invalid, reserved, or duplicate menu shortcut: " + key);
+                shortcuts.insert(canonical);
+                action->setShortcut(seq);
+                action->setShortcutContext(Qt::WindowShortcut);
+            }
+            connect(action, &QAction::triggered, this, [this,id] { sendEvent(id, "action"); });
+        }
+    }
 }
 
 void Host::closeEvent(QCloseEvent *event)
@@ -151,6 +206,13 @@ void Host::apply(const QJsonArray &patches)
             const auto path = str(o, "path");
             if (path.isEmpty() || !grab().save(path, "PNG"))
                 bad("could not write Qt window screenshot");
+            continue;
+        }
+        if (o.contains("action_id")) {
+            auto *action = menuActions.value(str(o, "action_id"));
+            if (!action) bad("unknown menu action " + str(o, "action_id"));
+            if (o.contains("enabled")) action->setEnabled(boolean(o, "enabled"));
+            if (o.contains("text")) action->setText(str(o, "text"));
             continue;
         }
         QWidget *w = widget(str(o, "id"));
@@ -230,6 +292,10 @@ void Host::patch(QWidget *w, const QJsonObject &o)
     if (auto i = qobject_cast<QLineEdit*>(w); i && o.contains("placeholder"))
         i->setPlaceholderText(str(o, "placeholder"));
     if (o.contains("enabled")) w->setEnabled(boolean(o, "enabled"));
+    if (o.contains("focus")) {
+        if (boolean(o, "focus")) w->setFocus(Qt::OtherFocusReason);
+        else w->clearFocus();
+    }
     if (auto c = qobject_cast<QCheckBox*>(w); c && o.contains("checked"))
         c->setChecked(boolean(o, "checked"));
     if (auto l = qobject_cast<QListWidget*>(w)) {
