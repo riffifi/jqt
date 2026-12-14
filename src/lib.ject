@@ -40,7 +40,7 @@ export fn preview(id, markdown="")
 end
 export fn run(spec, on_event=nil)
     if stdio.read() != "jqt-1"
-        throw "jqt: launch with qt_host.py; no Qt host handshake"
+        throw "jqt: launch with jqt-host; no Qt host handshake"
     end
     print io.to_json({type: "ui", spec: spec})
     while true
