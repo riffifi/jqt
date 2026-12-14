@@ -15,6 +15,8 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QPlainTextEdit>
+#include <QTextBlock>
+#include <QTextCursor>
 #include <QCheckBox>
 #include <QBoxLayout>
 #include <QSplitter>
@@ -355,8 +357,14 @@ QWidget *Host::build(const QJsonObject &node, int depth)
         connect(e, &QPlainTextEdit::textChanged, this, [this,id] { sendEvent(id, "change"); });
     else if (auto c = qobject_cast<QCheckBox*>(w))
         connect(c, &QCheckBox::toggled, this, [this,id] { sendEvent(id, "change"); });
-    else if (auto l = qobject_cast<QListWidget*>(w))
+    else if (auto l = qobject_cast<QListWidget*>(w)) {
         connect(l, &QListWidget::currentRowChanged, this, [this,id] { sendEvent(id, "select"); });
+        if (node.contains("activate") && boolean(node, "activate")) {
+            connect(l, &QListWidget::itemActivated, this, [this,id,l](QListWidgetItem *item) {
+                if (item && l->row(item) == l->currentRow()) sendEvent(id, "activate");
+            });
+        }
+    }
     return w;
 }
 
@@ -375,6 +383,14 @@ void Host::patch(QWidget *w, const QJsonObject &o)
     }
     if (auto i = qobject_cast<QLineEdit*>(w); i && o.contains("placeholder"))
         i->setPlaceholderText(str(o, "placeholder"));
+    if (o.contains("line")) {
+        auto *editor = qobject_cast<QPlainTextEdit*>(w);
+        if (!editor) bad("line patch requires a plain text editor");
+        const auto line = integer(o, "line", 1, 1, editor->document()->blockCount());
+        editor->setTextCursor(QTextCursor(editor->document()->findBlockByNumber(line - 1)));
+        editor->centerCursor();
+    }
+    if (o.contains("visible")) w->setVisible(boolean(o, "visible"));
     if (o.contains("enabled")) w->setEnabled(boolean(o, "enabled"));
     if (o.contains("focus")) {
         if (boolean(o, "focus")) w->setFocus(Qt::OtherFocusReason);
