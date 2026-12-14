@@ -1,7 +1,7 @@
-# JQt 0.1.0
+# JQt 0.2.0
 
 Build desktop windows in Ject 1.0 using real Qt 6 Widgets. A small,
-separate Python/PySide6 host owns the Qt event loop; your layouts,
+separate C++ Qt host owns the Qt event loop; your layouts,
 event handlers and application state are Ject code. No Ject fork or
 language changes are needed.
 
@@ -9,22 +9,24 @@ language changes are needed.
 
 ## Run the gallery
 
-Requires Python with a supported PySide6 wheel and Ject 1.0 on PATH:
+Requires Qt 6 development headers and libraries, CMake, a C++17 toolchain,
+and Ject 1.0 on PATH. On Ubuntu/Debian, install `qt6-base-dev`,
+`cmake`, and `build-essential` using your system package manager.
 
 ```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python qt_host.py -- ject examples/gallery.ject
+cmake -S . -B build -DBUILD_TESTING=OFF
+cmake --build build
+./build/jqt-host -- ject examples/gallery.ject
 ```
 
-The Qt host is shipped alongside the source. If consuming this
-repository as a Ject dependency, keep a checkout of the same revision
-to launch the host. From the application directory:
+The native host is built from this checkout separately from Ject's
+source-only package. If consuming this repository as a Ject dependency,
+build and run the host from a checkout of the same revision. From the application directory:
 
 ```sh
 ject add jqt --git https://github.com/riffifi/jqt --branch main
 ject install --locked
-/path/to/jqt/.venv/bin/python /path/to/jqt/qt_host.py -- ject run
+/path/to/jqt/build/jqt-host -- ject run
 ```
 
 ## Write an app
@@ -56,10 +58,14 @@ checkbox click and button click, not mocked up. Run the interaction tests
 on a headless Linux host:
 
 ```sh
-QT_QPA_PLATFORM=offscreen .venv/bin/python smoke.py "$(command -v ject)"
-QT_QPA_PLATFORM=offscreen .venv/bin/python gallery_test.py "$(command -v ject)" docs/gallery.png
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+QT_QPA_PLATFORM=offscreen ./build/jqt-gallery-test "$(command -v ject)" examples/gallery.ject docs/gallery.png
 ```
 
-This initial release is a small Widgets framework, not a binding for all
+Give the launcher `--stylesheet path/to/theme.qss` before `--` to apply a Qt stylesheet.
+
+This release is a small Widgets framework, not a binding for all
 of Qt. Menus, dialogs, shortcuts, model/view data tables, custom drawing,
 Qt Quick, bundling, and non-Linux verification are outside this release.
