@@ -4,6 +4,9 @@ import "system" as system
 let capture_path = system.env("JQT_GALLERY_CAPTURE")
 
 fn update(event)
+    if event.kind == "action" and event.id == "refresh-preview"
+        return [{id: "preview", markdown: "## " + event.values.title + "\n\n" + event.values.note}, {id: "status", text: "Preview refreshed from menu"}]
+    end
     if event.kind == "ready" and capture_path != nil and capture_path != ""
         return [{action: "capture", path: capture_path}, {action: "close"}]
     end
@@ -27,7 +30,9 @@ fn update(event)
     return []
 end
 
-qt.run({title: "JQt Widget Gallery", width: 800, height: 460, body: qt.splitter([
+qt.run({title: "JQt Widget Gallery", width: 800, height: 460,
+        menus: [{title: "&View", items: [{id: "refresh-preview", text: "&Refresh preview", shortcut: "Ctrl+R"}]}],
+        body: qt.splitter([
     qt.column([
         qt.label("sidebar", "Templates"),
         qt.stretch(qt.listbox("templates", ["Blank note", "Weekly review"], 0), 1),
