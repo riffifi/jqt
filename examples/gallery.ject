@@ -1,0 +1,38 @@
+import "../src/lib" as qt
+
+fn update(event)
+    if event.id == "apply" and event.kind == "click"
+        let suffix = ""
+        if event.values.priority
+            suffix = " (priority)"
+        end
+        return [
+            {id: "preview", markdown: "## " + event.values.title + "\n\n" + event.values.note},
+            {id: "status", text: "Preview refreshed" + suffix}
+        ]
+    end
+    if event.id == "templates" and event.index == 1
+        return [
+            {id: "title", text: "Weekly review"},
+            {id: "note", text: "- Wins\n- Next steps"},
+            {id: "status", text: "Weekly template selected"}
+        ]
+    end
+    return []
+end
+
+qt.run({title: "JQt Widget Gallery", width: 800, height: 460, body: qt.splitter([
+    qt.column([
+        qt.label("sidebar", "Templates"),
+        qt.stretch(qt.listbox("templates", ["Blank note", "Weekly review"], 0), 1),
+        qt.label("status", "Choose a template or edit the draft")
+    ]),
+    qt.column([
+        qt.label("title-caption", "Title"),
+        qt.input("title", "A Ject desktop app"),
+        qt.label("note-caption", "Markdown"),
+        qt.stretch(qt.editor("note", "Native Qt Widgets, driven by Ject."), 1),
+        qt.row([qt.checkbox("priority", "Priority"), qt.button("apply", "Refresh preview")]),
+        qt.stretch(qt.preview("preview", "## Live preview\n\nClick **Refresh preview** to render the draft."), 1)
+    ])
+])}, update)

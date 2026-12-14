@@ -1,0 +1,10 @@
+import "../src/lib" as qt
+fn update(event)
+    if event.id == "greet" and event.kind == "click"
+        return [{id: "result", text: "Hello, " + event.values.name + "!"}]
+    end
+    return []
+end
+qt.run({title: "JQt greeting", width: 440, height: 220, body: qt.column([
+    qt.input("name", "Ject"), qt.button("greet", "Greet"), qt.label("result", "Ready")
+])}, update)
