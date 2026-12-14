@@ -1,5 +1,4 @@
-import "io" as io
-import "./stdio" as stdio
+import "@native/jqt" as native
 export fn row(children)
     return {type: "row", children: children}
 end
@@ -38,27 +37,7 @@ end
 export fn preview(id, markdown="")
     return {type: "preview", id: id, markdown: markdown}
 end
-export fn run(spec, on_event=nil)
-    if stdio.read() != "jqt-1"
-        throw "jqt: launch with jqt-host; no Qt host handshake"
-    end
-    print io.to_json({type: "ui", spec: spec})
-    while true
-        let line = stdio.read()
-        if line == ""
-            return nil
-        end
-        let event = io.parse_json(line)
-        if event.kind == "close"
-            return nil
-        end
-        let patches = []
-        if on_event != nil
-            let result = on_event(event)
-            if result != nil
-                patches = result
-            end
-        end
-        print io.to_json({type: "patch", patches: patches})
-    end
+# Callback executes synchronously on the GUI thread; keep handlers short.
+export fn run(spec, on_event=nil, stylesheet="")
+    return native.run(spec, on_event, stylesheet)
 end
