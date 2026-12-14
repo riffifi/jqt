@@ -3,15 +3,15 @@ version = 3
 
 [[package]]
 name = "jqt"
-version = "0.5.0"
+version = "0.6.0"
 source = "path"
-checksum = "ce386bd64f806c161116e100e103a3f948ccf7454b3e3becaa4bd2ffa0804e0e"
+checksum = "c5f8bbf2cd21829acb777f4a711cc907a2931380d7d733a50e2fc9340532f6c1"
 dependencies = []
 native = true
 
 [[package]]
 name = "jqt_examples"
-version = "0.5.0"
+version = "0.6.0"
 source = "root"
 dependencies = ["jqt"]
 native = false
