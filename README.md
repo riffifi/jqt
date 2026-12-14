@@ -1,32 +1,40 @@
-# JQt 0.2.0
+# JQt 0.3.0
 
 Build desktop windows in Ject 1.0 using real Qt 6 Widgets. A small,
-separate C++ Qt host owns the Qt event loop; your layouts,
+C++ Qt runtime owns the event loop inside the Ject process; your layouts,
 event handlers and application state are Ject code. No Ject fork or
 language changes are needed.
 
-![Qt 6 gallery after a template selection and live Ject update](docs/gallery.png)
+![Qt 6 gallery through the native Ject ABI](docs/gallery.png)
 
-## Run the gallery
+## Install
 
-Requires Qt 6 development headers and libraries, CMake, a C++17 toolchain,
-and Ject 1.0 on PATH. On Ubuntu/Debian, install `qt6-base-dev`,
-`cmake`, and `build-essential` using your system package manager.
+Requires the Ject 1.0 CLI, Qt 6 development headers and libraries,
+a C++17 compiler, Cargo, and pkg-config. Tested on Linux with Qt 6.8.
+On Debian/Ubuntu install `qt6-base-dev g++ pkg-config`; install the Rust
+toolchain if you do not already have Cargo.
 
-```sh
-cmake -S . -B build -DBUILD_TESTING=OFF
-cmake --build build
-./build/jqt-host -- ject examples/gallery.ject
-```
-
-The native host is built from this checkout separately from Ject's
-source-only package. If consuming this repository as a Ject dependency,
-build and run the host from a checkout of the same revision. From the application directory:
+From your Ject app directory:
 
 ```sh
 ject add jqt --git https://github.com/riffifi/jqt --branch main
+ject native trust jqt
 ject install --locked
-/path/to/jqt/build/jqt-host -- ject run
+ject run
+```
+
+Ject builds the Qt integration during installation or when needed at run
+time. The one-time `ject native trust jqt` approves compiling and loading
+the native dependency in that project. The app needs no GUI subprocess,
+Python, or separate launcher.
+
+From the JQt source checkout, run the gallery:
+
+```sh
+cd examples
+ject native trust jqt
+ject install
+ject run
 ```
 
 ## Write an app
@@ -48,24 +56,35 @@ qt.run({title: "My app", width: 440, height: 220, body: qt.column([
 
 - Layouts: `row(children)`, `column(children)`, `splitter(children)` (horizontal). Wrap a child with `stretch(node, weight)` to allocate relative space; the default weight is zero.
 - Controls: `label(id,text)`, `button(id,text)`, `input(id,text,placeholder="")`, `editor(id,text)` (plain text), `checkbox(id,text,checked=false)`, `listbox(id,items=[],selected=-1)`, `preview(id,markdown="")`. Widgets have unique nonempty IDs.
-- Window: `run({title,width,height,body}, on_event=nil)`. Closes when the Qt window closes.
+- Window: `run({title,width,height,body}, on_event=nil,stylesheet="")`. Closes when the Qt window closes.
 - Events: `ready` when the window appears; `click`, `change`, and listbox `select`. Each event carries `id`, `kind`, `text`, `checked`, `index`, and a `values` snapshot of editable controls keyed by ID. Lists use zero-based indices, with `-1` for no selection.
 - Return `[]`/nil or an ordered list of patch dictionaries. Use `{id,text}`, `{id,checked}`, `{id,items,selected}`, `{id,markdown}` or `{id,enabled}` as applicable. Programmatic updates do not re-trigger events. A preview neither opens links nor loads document resources.
-- Startup and each event reply have a 10-second timeout. Events run one at a time in the Ject subprocess while Qt stays responsive. Adjacent changes for the same widget may be coalesced if the backend is busy. The host sends arguments without a shell; stdin/stdout are reserved for JSON lines. Do not print from application callbacks. Closing a window shuts down the subprocess, forcefully if needed.
+- Callbacks run on the Qt main thread. Keep them fast and do not call
+  `qt.run` inside a running window. The optional third argument sets a Qt
+  stylesheet (raw QSS text).
+- Use `{action:"close"}` to end the window, or
+  `{action:"capture",path:"window.png"}` to save a local PNG screenshot.
+  A callback failure is returned to Ject rather than ignored.
 
-The screenshot was captured from Qt itself after a real automated selection,
-checkbox click and button click, not mocked up. Run the interaction tests
-on a headless Linux host:
+The screenshot above was captured from the running Qt gallery through
+the native Ject ABI:
 
 ```sh
-cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build
-ctest --test-dir build --output-on-failure
-QT_QPA_PLATFORM=offscreen ./build/jqt-gallery-test "$(command -v ject)" examples/gallery.ject docs/gallery.png
+(cd examples && QT_QPA_PLATFORM=offscreen JQT_GALLERY_CAPTURE=../docs/gallery.png ject run)
 ```
 
-Give the launcher `--stylesheet path/to/theme.qss` before `--` to apply a Qt stylesheet.
+To run the separate native QtTest click-and-change fixture:
 
-This release is a small Widgets framework, not a binding for all
-of Qt. Menus, dialogs, shortcuts, model/view data tables, custom drawing,
-Qt Quick, bundling, and non-Linux verification are outside this release.
+```sh
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+The vendored `native/ject-native` SDK is from the [Ject v1.0.0 JGUI
+package](https://github.com/riffifi/ject/tree/v1.0.0/packages/jgui/native/ject-native)
+and distributed under [the upstream MIT license](native/ject-native/LICENSE.md).
+
+JQt 0.3.0 is a small Widgets framework, not a binding for all of Qt.
+Menus, dialogs, custom drawing, Qt Quick, bundling, and non-Linux
+verification are outside this release.

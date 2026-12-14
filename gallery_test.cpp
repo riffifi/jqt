@@ -1,5 +1,6 @@
 #include "host.hpp"
 #include <QApplication>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QListWidget>
 #include <QLineEdit>
@@ -20,11 +21,25 @@ bool waitFor(std::function<bool()> condition)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    if (argc < 3 || argc > 4) {
-        qCritical("usage: jqt-gallery-test /path/to/ject examples/gallery.ject [screenshot.png]");
-        return 2;
-    }
-    Host host(QString::fromLocal8Bit(argv[1]), {QString::fromLocal8Bit(argv[2])});
+    Host host([](const QJsonObject &event) -> QJsonArray {
+        const auto values = event["values"].toObject();
+        if (event["id"].toString() == "templates" && event["index"].toInt() == 1)
+            return {QJsonObject{{"id","title"},{"text","Weekly review"}},
+                    QJsonObject{{"id","note"},{"text","- Wins\n- Next steps"}}};
+        if (event["id"].toString() == "apply") {
+            const auto status = values["priority"].toBool() ? "Preview refreshed (priority)" : "Preview refreshed";
+            const auto md = "## " + values["title"].toString() + "\n\n" + values["note"].toString();
+            return {QJsonObject{{"id","status"},{"text",status}},QJsonObject{{"id","preview"},{"markdown",md}}};
+        }
+        return {};
+    });
+    const auto spec = QJsonDocument::fromJson(R"({
+        "title":"JQt Widget Gallery","width":800,"height":460,"body":{"type":"splitter","children":[
+          {"type":"column","children":[{"type":"listbox","id":"templates","items":["Blank note","Weekly review"],"selected":0,"stretch":1},{"type":"label","id":"status","text":"Ready"}]},
+          {"type":"column","children":[{"type":"input","id":"title"},{"type":"editor","id":"note","stretch":1},
+          {"type":"checkbox","id":"priority","text":"Priority"},{"type":"button","id":"apply","text":"Refresh preview"},
+          {"type":"preview","id":"preview","stretch":1}]}]}})");
+    host.start(spec.object());
     if (!waitFor([&] { return host.isBuilt() && !host.isPending(); })) return 1;
     auto list = qobject_cast<QListWidget*>(host.widget("templates"));
     auto title = qobject_cast<QLineEdit*>(host.widget("title"));
@@ -45,7 +60,6 @@ int main(int argc, char **argv)
     QTest::mouseClick(apply, Qt::LeftButton);
     if (!waitFor([&] { return status->text() == "Preview refreshed (priority)"; })) return 1;
     if (!preview->toPlainText().contains("Native Qt review") || !preview->toPlainText().contains("Next steps")) return 1;
-    if (argc == 4 && !host.grab().save(QString::fromLocal8Bit(argv[3]))) return 1;
-    qInfo("Native C++ Qt/Ject gallery flow passed");
+    qInfo("Native Qt gallery click-and-change flow passed");
     return 0;
 }
