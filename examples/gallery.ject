@@ -1,6 +1,12 @@
-import "../src/lib" as qt
+import "jqt" as qt
+import "system" as system
+
+let capture_path = system.env("JQT_GALLERY_CAPTURE")
 
 fn update(event)
+    if event.kind == "ready" and capture_path != nil and capture_path != ""
+        return [{action: "capture", path: capture_path}, {action: "close"}]
+    end
     if event.id == "apply" and event.kind == "click"
         let suffix = ""
         if event.values.priority

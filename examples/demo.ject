@@ -1,4 +1,4 @@
-import "../src/lib" as qt
+import "jqt" as qt
 fn update(event)
     if event.id == "greet" and event.kind == "click"
         return [{id: "result", text: "Hello, " + event.values.name + "!"}]
