@@ -1,4 +1,4 @@
-# JQt 0.8.0
+# JQt 0.9.0
 
 Build desktop windows in Ject 1.0 using real Qt 6 Widgets. A small,
 C++ Qt runtime owns the event loop inside the Ject process; your layouts,
@@ -85,8 +85,8 @@ The vendored `native/ject-native` SDK is from the [Ject v1.0.0 JGUI
 package](https://github.com/riffifi/ject/tree/v1.0.0/packages/jgui/native/ject-native)
 and distributed under [the upstream MIT license](native/ject-native/LICENSE.md).
 
-JQt 0.8.0 is a small Widgets framework, not a binding for all of Qt.
-Menus, dialogs, custom drawing, Qt Quick, bundling, and non-Linux
+JQt 0.9.0 is a small Widgets framework, not a binding for all of Qt.
+Custom drawing, Qt Quick, bundling, and non-Linux
 verification are outside this release.
 
 ### Protect an unsaved window
@@ -201,3 +201,25 @@ current item, including with Return. Selection changes still emit
 `select`. Set `visible:false` when creating a leaf widget, or send
 `{id:"outline",visible:true}` to reveal it later. Showing or hiding a
 widget does not change its contents.
+
+### Lock a workspace before reading it
+
+`qt.lock_workspace(path)` returns the canonical absolute path and holds a
+nonblocking lock until the process exits (including after a window closes).
+Call it **before reading** and use its returned path for all reads and writes:
+
+```ject
+let path = qt.lock_workspace("notebook.json")
+```
+
+A second cooperating process fails immediately rather than opening stale
+contents; repeated calls in the owner process are idempotent. The parent
+directory must exist and be writable. JQt resolves symlinks to existing
+targets and symlinked parents for new files, rejects dangling symlinks and
+Linux hard-linked files, and reserves names ending in `.jqt-lock` or `.jqt-lock.rmlock` for lock
+sidecars. Use UTF-8 paths in trusted local Linux directories; this is not a
+lock against programs that bypass the API, aliases such as separate bind
+mounts, or directories modified concurrently by untrusted users.
+
+Run the Linux multi-process regression with `bash examples/test-lock.sh`
+(optionally set `JECT` to the absolute path to the Ject 1.0 CLI).
