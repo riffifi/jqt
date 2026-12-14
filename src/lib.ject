@@ -1,0 +1,64 @@
+import "io" as io
+import "./stdio" as stdio
+export fn row(children)
+    return {type: "row", children: children}
+end
+export fn column(children)
+    return {type: "column", children: children}
+end
+export fn splitter(children)
+    return {type: "splitter", children: children}
+end
+export fn stretch(node, weight)
+    let copy = {}
+    for key in keys(node)
+        copy[key] = node[key]
+    end
+    copy["stretch"] = weight
+    return copy
+end
+export fn label(id, text="")
+    return {type: "label", id: id, text: text}
+end
+export fn button(id, text)
+    return {type: "button", id: id, text: text}
+end
+export fn input(id, text="", placeholder="")
+    return {type: "input", id: id, text: text, placeholder: placeholder}
+end
+export fn editor(id, text="")
+    return {type: "editor", id: id, text: text}
+end
+export fn checkbox(id, text, checked=false)
+    return {type: "checkbox", id: id, text: text, checked: checked}
+end
+export fn listbox(id, items=[], selected=-1)
+    return {type: "listbox", id: id, items: items, selected: selected}
+end
+export fn preview(id, markdown="")
+    return {type: "preview", id: id, markdown: markdown}
+end
+export fn run(spec, on_event=nil)
+    if stdio.read() != "jqt-1"
+        throw "jqt: launch with qt_host.py; no Qt host handshake"
+    end
+    print io.to_json({type: "ui", spec: spec})
+    while true
+        let line = stdio.read()
+        if line == ""
+            return nil
+        end
+        let event = io.parse_json(line)
+        if event.kind == "close"
+            return nil
+        end
+        let patches = []
+        if on_event != nil
+            let result = on_event(event)
+            if result != nil
+                patches = result
+            end
+        end
+        print io.to_json({type: "patch", patches: patches})
+    end
+end
