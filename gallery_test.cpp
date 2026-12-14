@@ -1,4 +1,6 @@
 #include "host.hpp"
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QDialogButtonBox>
 #include <QApplication>
@@ -23,8 +25,16 @@ bool waitFor(std::function<bool()> condition)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    Host host([](const QJsonObject &event) -> QJsonArray {
+    int menuEvents = 0;
+    Host host([&](const QJsonObject &event) -> QJsonArray {
         const auto values = event["values"].toObject();
+        if (event["kind"].toString() == "action") {
+            ++menuEvents;
+            if (event["id"].toString() == "menu-find")
+                return {QJsonObject{{"id","title"},{"focus",true}}};
+            if (event["id"].toString() == "menu-disable")
+                return {QJsonObject{{"action_id","menu-find"},{"enabled",false}}};
+        }
         if (event["id"].toString() == "templates" && event["index"].toInt() == 1)
             return {QJsonObject{{"id","title"},{"text","Weekly review"}},
                     QJsonObject{{"id","note"},{"text","- Wins\n- Next steps"}}};
@@ -36,7 +46,9 @@ int main(int argc, char **argv)
         return {};
     });
     const auto spec = QJsonDocument::fromJson(R"({
-        "title":"JQt Widget Gallery","width":800,"height":460,"body":{"type":"splitter","children":[
+        "title":"JQt Widget Gallery","width":800,"height":460,
+        "menus":[{"title":"&Edit","items":[{"id":"menu-find","text":"&Find","shortcut":"Ctrl+F"},
+        {"separator":true},{"id":"menu-disable","text":"Disable Find"}]}],"body":{"type":"splitter","children":[
           {"type":"column","children":[{"type":"listbox","id":"templates","items":["Blank note","Weekly review"],"selected":0,"stretch":1},{"type":"label","id":"status","text":"Ready"}]},
           {"type":"column","children":[{"type":"input","id":"title"},{"type":"editor","id":"note","stretch":1},
           {"type":"checkbox","id":"priority","text":"Priority"},{"type":"button","id":"apply","text":"Refresh preview"},
@@ -62,6 +74,35 @@ int main(int argc, char **argv)
     QTest::mouseClick(apply, Qt::LeftButton);
     if (!waitFor([&] { return status->text() == "Preview refreshed (priority)"; })) return 1;
     if (!preview->toPlainText().contains("Native Qt review") || !preview->toPlainText().contains("Next steps")) return 1;
+    auto *bar = host.menuBar();
+    auto *menu = bar->actions().first()->menu();
+    auto *find = menu->actions().first();
+    auto *disable = menu->actions().last();
+    if (!find || !disable || !menu->actions().at(1)->isSeparator()) return 1;
+    host.activateWindow();
+    QTest::qWait(30);
+    note->setFocus();
+    QTest::keyClick(note, Qt::Key_F, Qt::ControlModifier);
+    if (!waitFor([&] { return title->hasFocus() && menuEvents == 1; })) { qCritical() << "shortcut focus" << menuEvents << title->hasFocus() << host.isActiveWindow(); return 1; }
+    QTest::mouseClick(bar, Qt::LeftButton, Qt::NoModifier, bar->actionGeometry(bar->actions().first()).center());
+    if (!waitFor([&] { return menu->isVisible(); })) { qCritical() << "menu not visible"; return 1; }
+    menu->hide();
+    disable->trigger();
+    if (!waitFor([&] { return menuEvents == 2 && !find->isEnabled(); })) { qCritical() << "menu click" << menuEvents; return 1; }
+    QTest::keyClick(title, Qt::Key_F, Qt::ControlModifier);
+    QTest::qWait(50);
+    if (menuEvents != 2) return 1;
+    try {
+        Host conflicting([](const QJsonObject &) { return QJsonArray{}; });
+        auto duplicate = QJsonDocument::fromJson(R"({"body":{"type":"label","id":"v"},"menus":[
+              {"title":"File","items":[{"id":"a","text":"A","shortcut":"Ctrl+S"}]},
+              {"title":"Other","items":[{"id":"b","text":"B","shortcut":"ctrl+s"}]}]})");
+        conflicting.start(duplicate.object());
+        return 1;
+    } catch (const std::runtime_error &error) {
+        if (!QString::fromUtf8(error.what()).contains("duplicate menu shortcut")) return 1;
+    }
+
     QApplication::setQuitOnLastWindowClosed(false);
     int requests = 0;
     QString selection;

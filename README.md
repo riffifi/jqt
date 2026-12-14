@@ -1,4 +1,4 @@
-# JQt 0.4.0
+# JQt 0.5.0
 
 Build desktop windows in Ject 1.0 using real Qt 6 Widgets. A small,
 C++ Qt runtime owns the event loop inside the Ject process; your layouts,
@@ -85,7 +85,7 @@ The vendored `native/ject-native` SDK is from the [Ject v1.0.0 JGUI
 package](https://github.com/riffifi/ject/tree/v1.0.0/packages/jgui/native/ject-native)
 and distributed under [the upstream MIT license](native/ject-native/LICENSE.md).
 
-JQt 0.4.0 is a small Widgets framework, not a binding for all of Qt.
+JQt 0.5.0 is a small Widgets framework, not a binding for all of Qt.
 Menus, dialogs, custom drawing, Qt Quick, bundling, and non-Linux
 verification are outside this release.
 
@@ -114,3 +114,28 @@ Include the Cancel button; the other two buttons are optional. A response
 event has kind `confirm`, the dialog ID, and the chosen button name in
 `text`. Escape and window dismissal count as Cancel. Dialog text is plain
 text. Handle Save in the app and request close only after saving succeeds.
+
+### Menus and keyboard shortcuts
+
+Opt in by adding `menus` to the window spec. Each item sends an
+`action` event with its ID and current editable window values:
+
+```ject
+let menus = [
+    {title:"&File", items:[
+        {id:"menu-save", text:"&Save", shortcut:"Ctrl+S"},
+        {separator:true},
+        {id:"menu-close", text:"&Close", shortcut:"Ctrl+Q"}
+    ]}
+]
+```
+
+Set `enabled:false` initially, or update an action with
+`{action_id:"menu-save", enabled:false}`. A widget patch such as
+`{id:"search", focus:true}` moves keyboard focus to that widget.
+Menus use real Qt actions scoped to the current window. Action IDs
+must be unique among menu items. Shortcuts use single chords in Qt
+portable notation and must use Ctrl, Alt, or Meta; duplicate shortcuts
+and common editing or system chords are rejected. The menu bar does not
+replace your close guard: use the same save/discard logic when handling
+a Close menu action.
