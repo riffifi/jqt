@@ -1,4 +1,5 @@
 #include "host.hpp"
+#include <QScrollBar>
 #include <QStatusBar>
 #include <QAccessible>
 #include <QFileDialog>
@@ -243,6 +244,60 @@ int main(int argc, char **argv)
     } catch (const std::runtime_error &error) {
         if (!QString::fromUtf8(error.what()).contains("duplicate widget id")) return 1;
     }
+    int activations = 0, changes = 0, unexpectedActivations = 0;
+    QString text;
+    for (int n = 1; n <= 130; ++n) text += QString("Line %1\n").arg(n);
+    Host navigation([&](const QJsonObject &event) -> QJsonArray {
+        const auto kind = event["kind"].toString();
+        if (kind == "change") ++changes;
+        if (kind == "activate" && event["id"] != "outline") ++unexpectedActivations;
+        if (event["id"] == "show-outline")
+            return {QJsonObject{{"id","outline"},{"visible",true},{"focus",true}}};
+        if (kind == "activate" && event["id"] == "outline" && event["index"].toInt(-1) == 0) {
+            ++activations;
+            return {QJsonObject{{"id","body"},{"line",90},{"focus",true}}};
+        }
+        return {};
+    });
+    const auto editor = QJsonObject{{"type","editor"},{"id","body"},{"text",text},{"stretch",1}};
+    const auto outline = QJsonObject{{"type","listbox"},{"id","outline"},{"items",QJsonArray{"Line 90"}},
+        {"selected",0},{"activate",true},{"visible",false}};
+    const auto plain = QJsonObject{{"type","listbox"},{"id","plain-list"},{"items",QJsonArray{"No activation"}},
+        {"selected",0}};
+    const auto toggle = QJsonObject{{"type","button"},{"id","show-outline"},{"text","Show outline"}};
+    navigation.start(QJsonObject{{"title","Editor navigation"},{"width",460},{"height",220},
+        {"body",QJsonObject{{"type","row"},{"children",QJsonArray{toggle, outline, plain, editor}}}}});
+    navigation.activateWindow();
+    auto *navEditor = qobject_cast<QPlainTextEdit *>(navigation.widget("body"));
+    auto *navList = qobject_cast<QListWidget *>(navigation.widget("outline"));
+    if (!navEditor || !navList || navList->isVisible()) return 1;
+    QTest::mouseClick(navigation.widget("show-outline"), Qt::LeftButton);
+    if (!waitFor([&] { return navList->isVisible() && navList->hasFocus(); })) return 1;
+    QTest::keyClick(navList, Qt::Key_Return);
+    if (!waitFor([&] { return activations == 1 && navEditor->hasFocus(); }) ||
+        navEditor->textCursor().blockNumber() != 89 || navEditor->textCursor().positionInBlock() != 0 ||
+        navEditor->verticalScrollBar()->value() <= 0 ||
+        !navEditor->viewport()->rect().intersects(navEditor->cursorRect()) ||
+        navEditor->toPlainText() != text || navEditor->document()->isModified() || changes != 0) return 1;
+    navList->setFocus();
+    QTest::keyClick(navList, Qt::Key_Return);
+    if (!waitFor([&] { return activations == 2; })) return 1;
+    auto *optOut = navigation.widget("plain-list");
+    optOut->setFocus();
+    QTest::keyClick(optOut, Qt::Key_Return);
+    QTest::qWait(10);
+    if (activations != 2 || changes != 0 || unexpectedActivations != 0) return 1;
+    navigation.close();
+
+    for (const double invalid : {0.0, 1.5, 3.0}) {
+        Host rejected([invalid](const QJsonObject &) -> QJsonArray {
+            return {QJsonObject{{"id","short-editor"},{"line",invalid}}};
+        });
+        rejected.start(QJsonObject{{"body",QJsonObject{{"type","editor"},{"id","short-editor"},{"text","One\nTwo"}}}});
+        if (!waitFor([&] { return rejected.error() == "line must be an integer within bounds"; })) return 1;
+        rejected.close();
+    }
+
     qInfo("Native Qt gallery click-and-change flow passed");
     return 0;
 }

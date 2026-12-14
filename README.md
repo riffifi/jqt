@@ -1,4 +1,4 @@
-# JQt 0.7.0
+# JQt 0.8.0
 
 Build desktop windows in Ject 1.0 using real Qt 6 Widgets. A small,
 C++ Qt runtime owns the event loop inside the Ject process; your layouts,
@@ -85,7 +85,7 @@ The vendored `native/ject-native` SDK is from the [Ject v1.0.0 JGUI
 package](https://github.com/riffifi/ject/tree/v1.0.0/packages/jgui/native/ject-native)
 and distributed under [the upstream MIT license](native/ject-native/LICENSE.md).
 
-JQt 0.7.0 is a small Widgets framework, not a binding for all of Qt.
+JQt 0.8.0 is a small Widgets framework, not a binding for all of Qt.
 Menus, dialogs, custom drawing, Qt Quick, bundling, and non-Linux
 verification are outside this release.
 
@@ -183,3 +183,21 @@ widgets with IDs unique in the window, including other widget IDs. Labels
 use plain text, expose their text to accessibility tools, and can declare
 an explicit `accessible_name`. The bar defaults to the accessible name
 `Window status`; use `status_bar.accessible_name` to customize it.
+
+### Editor navigation and outline activation
+
+Return `{id:"editor",line:42,focus:true}` to jump to the beginning of line
+42 in a plain-text editor. Lines are one-based logical document lines, not
+wrapped visual lines. The cursor is revealed without editing the text or
+emitting a change callback. The optional `focus:true` moves keyboard focus
+to the editor. Invalid lines (including zero, fractional values, and
+positions beyond the document) are rejected. An empty document has line 1.
+When a patch replaces both the text and the line, the line is validated
+against the new text.
+
+Set `activate:true` on a listbox specification to receive an
+`activate` event (with its selected `index`) when Qt activates the
+current item, including with Return. Selection changes still emit
+`select`. Set `visible:false` when creating a leaf widget, or send
+`{id:"outline",visible:true}` to reveal it later. Showing or hiding a
+widget does not change its contents.
