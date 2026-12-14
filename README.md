@@ -1,4 +1,4 @@
-# JQt 0.6.0
+# JQt 0.7.0
 
 Build desktop windows in Ject 1.0 using real Qt 6 Widgets. A small,
 C++ Qt runtime owns the event loop inside the Ject process; your layouts,
@@ -85,7 +85,7 @@ The vendored `native/ject-native` SDK is from the [Ject v1.0.0 JGUI
 package](https://github.com/riffifi/ject/tree/v1.0.0/packages/jgui/native/ject-native)
 and distributed under [the upstream MIT license](native/ject-native/LICENSE.md).
 
-JQt 0.6.0 is a small Widgets framework, not a binding for all of Qt.
+JQt 0.7.0 is a small Widgets framework, not a binding for all of Qt.
 Menus, dialogs, custom drawing, Qt Quick, bundling, and non-Linux
 verification are outside this release.
 
@@ -164,3 +164,22 @@ none was entered (write `md`, not `.md`). The result carries `accepted`,
 and an empty `text`. Only one modal can be open at a time. JQt does not
 read, create, or overwrite the chosen file. The calling app must handle I/O,
 race conditions, and its own overwrite policy.
+
+### Window status bar
+
+A window can opt into a native Qt status bar with a stretchable message
+on the left and fixed-width indicators on the right:
+
+```ject
+let message = qt.label("status", "Ready")
+message.accessible_name = "Action status"
+let status_bar = {message: message, stats: [qt.label("count", "0 words")]}
+# Add status_bar: status_bar to the qt.run window spec.
+# Return [{id:"status",text:"Saved"},{id:"count",text:"42 words"}] to update.
+```
+
+The optional `message` and every entry of `stats` must be `qt.label`
+widgets with IDs unique in the window, including other widget IDs. Labels
+use plain text, expose their text to accessibility tools, and can declare
+an explicit `accessible_name`. The bar defaults to the accessible name
+`Window status`; use `status_bar.accessible_name` to customize it.

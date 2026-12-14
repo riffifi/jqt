@@ -1,4 +1,6 @@
 #include "host.hpp"
+#include <QStatusBar>
+#include <QAccessible>
 #include <QFileDialog>
 #include <QTemporaryDir>
 #include <QFile>
@@ -204,6 +206,42 @@ int main(int argc, char **argv)
         const auto expected = duplicate ? "a dialog is already open" : "file-dialog mode must be open or save";
         if (!waitFor([&] { return rejected.error() == expected; })) return 1;
         rejected.close();
+    }
+    const auto statusSpec = QJsonDocument::fromJson(R"({"title":"Status demo","width":360,"height":120,
+        "body":{"type":"button","id":"update-status","text":"Update"},
+        "status_bar":{"message":{"type":"label","id":"message","text":"Ready","accessible_name":"Action status"},
+        "stats":[{"type":"label","id":"words","text":"0 words"}]}})");
+    const QString longMessage = "<b>" + QString(400, QChar('X')) + "</b>";
+    Host withStatus([&](const QJsonObject &event) -> QJsonArray {
+        if (event["kind"].toString() != "click") return {};
+        return {QJsonObject{{"id","message"},{"text",longMessage}},
+                QJsonObject{{"id","words"},{"text","42 words"}}};
+    });
+    withStatus.start(statusSpec.object());
+    auto *barStatus = withStatus.findChild<QStatusBar *>("jqt-status-bar");
+    auto *message = qobject_cast<QLabel *>(withStatus.widget("message"));
+    auto *words = qobject_cast<QLabel *>(withStatus.widget("words"));
+    if (!barStatus || !message || !words || !barStatus->isAncestorOf(message) ||
+        !barStatus->isAncestorOf(words) || barStatus->accessibleName() != "Window status") return 1;
+    const auto previousMinWidth = withStatus.minimumSizeHint().width();
+    QTest::mouseClick(withStatus.widget("update-status"), Qt::LeftButton);
+    if (!waitFor([&] { return words->text() == "42 words"; })) return 1;
+    auto *access = QAccessible::queryAccessibleInterface(message);
+    if (!access || access->text(QAccessible::Name) != "Action status" ||
+        access->text(QAccessible::Description) != longMessage ||
+        message->textFormat() != Qt::PlainText || withStatus.minimumSizeHint().width() > previousMinWidth + 32 ||
+        !words->isVisible() || words->geometry().right() > barStatus->width() ||
+        host.findChild<QStatusBar *>()) return 1;
+    withStatus.close();
+
+    try {
+        Host conflicting([](const QJsonObject &) { return QJsonArray{}; });
+        auto duplicate = QJsonDocument::fromJson(R"({"body":{"type":"label","id":"dup"},
+            "status_bar":{"stats":[{"type":"label","id":"dup"}]}})");
+        conflicting.start(duplicate.object());
+        return 1;
+    } catch (const std::runtime_error &error) {
+        if (!QString::fromUtf8(error.what()).contains("duplicate widget id")) return 1;
     }
     qInfo("Native Qt gallery click-and-change flow passed");
     return 0;
