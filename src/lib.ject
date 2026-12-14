@@ -37,6 +37,9 @@ end
 export fn preview(id, markdown="")
     return {type: "preview", id: id, markdown: markdown}
 end
+export fn lock_workspace(path)
+    return native.lock_workspace(path)
+end
 # Callback executes synchronously on the GUI thread; keep handlers short.
 export fn run(spec, on_event=nil, stylesheet="")
     return native.run(spec, on_event, stylesheet)
