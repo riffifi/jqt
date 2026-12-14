@@ -1,0 +1,16 @@
+import "jqt" as qt
+import "system" as system
+import "io" as io
+
+let args = system.args()
+let path = qt.lock_workspace(args[0])
+if qt.lock_workspace(args[0]) != path
+    throw "workspace lock not idempotent"
+end
+print(path)
+if len(args) > 1
+    io.write_file(args[1] + ".ready", path)
+    while not io.file_exists(args[1])
+        system.run_process("sleep", ["0.02"], timeout_ms=1000)
+    end
+end
