@@ -1,4 +1,6 @@
 #include "host.hpp"
+#include <QMessageBox>
+#include <QDialogButtonBox>
 #include <QApplication>
 #include <QJsonDocument>
 #include <QLabel>
@@ -60,6 +62,42 @@ int main(int argc, char **argv)
     QTest::mouseClick(apply, Qt::LeftButton);
     if (!waitFor([&] { return status->text() == "Preview refreshed (priority)"; })) return 1;
     if (!preview->toPlainText().contains("Native Qt review") || !preview->toPlainText().contains("Next steps")) return 1;
+    QApplication::setQuitOnLastWindowClosed(false);
+    int requests = 0;
+    QString selection;
+    Host protectedWindow([&](const QJsonObject &event) -> QJsonArray {
+        if (event["kind"].toString() == "close-request") {
+            ++requests;
+            if (requests == 1) return {}; // No explicit approval: keep it open.
+            return {QJsonObject{{"action", "confirm"}, {"id", "dirty"}, {"text", "Save changes?"},
+                {"buttons", QJsonArray{"save", "discard", "cancel"}}, {"default", "cancel"}}};
+        }
+        if (event["kind"].toString() == "confirm" && event["id"].toString() == "dirty") {
+            selection = event["text"].toString();
+            if (selection == "discard") return {QJsonObject{{"action", "close"}}};
+        }
+        return {};
+    });
+    const auto guard = QJsonDocument::fromJson(R"({"confirm_close":true,"body":{"type":"label","id":"dirty-note","text":"Unsaved note"}})");
+    protectedWindow.start(guard.object());
+    protectedWindow.close();
+    protectedWindow.close();
+    if (!waitFor([&] { return requests == 1; }) || !protectedWindow.isVisible()) return 1;
+    protectedWindow.close();
+    if (!waitFor([&] { return protectedWindow.findChild<QMessageBox*>() != nullptr; })) return 1;
+    auto confirm = protectedWindow.findChild<QMessageBox*>();
+    if (confirm->defaultButton() != confirm->button(QMessageBox::Cancel)) return 1;
+    protectedWindow.close(); // Must not enqueue another request while modal is open.
+    QTest::keyClick(confirm, Qt::Key_Escape);
+    if (!waitFor([&] { return selection == "cancel"; }) || !protectedWindow.isVisible() || requests != 2) return 1;
+
+    protectedWindow.close();
+    if (!waitFor([&] { return protectedWindow.findChild<QMessageBox*>() != nullptr; })) return 1;
+    confirm = protectedWindow.findChild<QMessageBox*>();
+    QTest::mouseClick(confirm->button(QMessageBox::Discard), Qt::LeftButton);
+    if (!waitFor([&] { return !protectedWindow.isVisible(); }) || selection != "discard" || requests != 3) return 1;
+    host.close();
+    if (host.isVisible()) return 1; // No guard is the unchanged default.
     qInfo("Native Qt gallery click-and-change flow passed");
     return 0;
 }

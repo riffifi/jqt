@@ -1,4 +1,4 @@
-# JQt 0.3.0
+# JQt 0.4.0
 
 Build desktop windows in Ject 1.0 using real Qt 6 Widgets. A small,
 C++ Qt runtime owns the event loop inside the Ject process; your layouts,
@@ -85,6 +85,32 @@ The vendored `native/ject-native` SDK is from the [Ject v1.0.0 JGUI
 package](https://github.com/riffifi/ject/tree/v1.0.0/packages/jgui/native/ject-native)
 and distributed under [the upstream MIT license](native/ject-native/LICENSE.md).
 
-JQt 0.3.0 is a small Widgets framework, not a binding for all of Qt.
+JQt 0.4.0 is a small Widgets framework, not a binding for all of Qt.
 Menus, dialogs, custom drawing, Qt Quick, bundling, and non-Linux
 verification are outside this release.
+
+### Protect an unsaved window
+
+Set `confirm_close: true` in the window spec to opt in. A native window
+close then emits `kind: "close-request"` with the current editable values
+and is canceled unless your handler returns `{action:"close"}`. Explicit
+close patches, including those returned by a later confirmation handler,
+bypass the guard. Without opt-in, closing works as before.
+
+A handler can ask what to do with an asynchronously shown native dialog:
+
+```ject
+if event.kind == "close-request"
+    return [{action:"confirm", id:"save-check", title:"Unsaved note",
+             text:"Save your changes before leaving?",
+             buttons:["save","discard","cancel"], default:"cancel"}]
+end
+if event.kind == "confirm" and event.id == "save-check" and event.text == "discard"
+    return [{action:"close"}]
+end
+```
+
+Include the Cancel button; the other two buttons are optional. A response
+event has kind `confirm`, the dialog ID, and the chosen button name in
+`text`. Escape and window dismissal count as Cancel. Dialog text is plain
+text. Handle Save in the app and request close only after saving succeeds.
