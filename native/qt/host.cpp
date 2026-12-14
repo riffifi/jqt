@@ -1,6 +1,7 @@
 #include "host.hpp"
 #include <QApplication>
 #include <QTimer>
+#include <QStatusBar>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMessageBox>
@@ -70,6 +71,7 @@ void Host::start(const QJsonObject &spec) {
     resize(integer(spec, "width", 800, 1, 10000), integer(spec, "height", 600, 1, 10000));
     setCentralWidget(build(object(spec["body"]), 0));
     if (spec.contains("menus")) buildMenus(array(spec, "menus"));
+    if (spec.contains("status_bar")) buildStatusBar(object(spec["status_bar"]));
     built = true;
     show();
     QTimer::singleShot(0, this, [this] { sendEvent({}, "ready"); });
@@ -82,6 +84,32 @@ void Host::fail(const QString &reason)
     failure = reason;
     qCritical().noquote() << "jqt:" << reason;
     QCoreApplication::exit(1);
+}
+
+void Host::buildStatusBar(const QJsonObject &spec)
+{
+    auto *bar = statusBar();
+    bar->setObjectName("jqt-status-bar");
+    bar->setAccessibleName(str(spec, "accessible_name", "Window status"));
+    bar->setSizeGripEnabled(false);
+    const auto statusLabel = [this](const QJsonValue &value) {
+        const auto node = object(value);
+        if (str(node, "type") != "label") bad("status_bar accepts only qt.label widgets");
+        auto *label = static_cast<QLabel*>(build(node, 0));
+        label->setTextInteractionFlags(Qt::NoTextInteraction);
+        return label;
+    };
+    if (spec.contains("message")) {
+        auto *message = statusLabel(spec["message"]);
+        message->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        bar->addWidget(message, 1);
+    }
+    if (spec.contains("stats")) {
+        const auto stats = array(spec, "stats");
+        if (stats.size() > 16) bad("status_bar supports at most 16 stats");
+        for (const auto &item : stats)
+            bar->addPermanentWidget(statusLabel(item));
+    }
 }
 
 void Host::buildMenus(const QJsonArray &menus)
@@ -302,6 +330,7 @@ QWidget *Host::build(const QJsonObject &node, int depth)
     if (kind == "label") {
         auto label = new QLabel(this);
         label->setTextFormat(Qt::PlainText);
+        if (node.contains("accessible_name")) label->setAccessibleName(str(node, "accessible_name"));
         w = label;
     } else if (kind == "button") w = new QPushButton(this);
     else if (kind == "input") w = new QLineEdit(this);
@@ -336,7 +365,10 @@ void Host::patch(QWidget *w, const QJsonObject &o)
     const QSignalBlocker blocker(w);
     if (o.contains("text")) {
         const auto text = str(o, "text");
-        if (auto label = qobject_cast<QLabel*>(w)) label->setText(text);
+        if (auto label = qobject_cast<QLabel*>(w)) {
+            label->setText(text);
+            if (!label->accessibleName().isEmpty()) label->setAccessibleDescription(text);
+        }
         else if (auto button = qobject_cast<QAbstractButton*>(w)) button->setText(text);
         else if (auto input = qobject_cast<QLineEdit*>(w)) input->setText(text);
         else if (auto editor = qobject_cast<QPlainTextEdit*>(w)) editor->setPlainText(text);

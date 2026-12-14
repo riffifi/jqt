@@ -32,6 +32,7 @@ private:
     QQueue<QJsonObject> queue;
     bool built = false, pending = false, failed = false;
     bool confirmClose = false, closeQueued = false, forceClose = false, dialogOpen = false;
+    void buildStatusBar(const QJsonObject &spec);
     void buildMenus(const QJsonArray &menus);
     void fileDialog(const QJsonObject &obj);
     void confirm(const QJsonObject &obj);
