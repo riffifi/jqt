@@ -1,6 +1,8 @@
 #include "host.hpp"
 #include <QApplication>
 #include <QTimer>
+#include <QMessageBox>
+#include <QCloseEvent>
 #include <QLabel>
 #include <QListWidget>
 #include <QLineEdit>
@@ -57,6 +59,7 @@ Host::Host(Callback handler) : callback(std::move(handler)) {}
 
 void Host::start(const QJsonObject &spec) {
     if (built) bad("window was already created");
+    if (spec.contains("confirm_close")) confirmClose = boolean(spec, "confirm_close");
     setWindowTitle(str(spec, "title", "JQt"));
     resize(integer(spec, "width", 800, 1, 10000), integer(spec, "height", 600, 1, 10000));
     setCentralWidget(build(object(spec["body"]), 0));
@@ -74,13 +77,75 @@ void Host::fail(const QString &reason)
     QCoreApplication::exit(1);
 }
 
+void Host::closeEvent(QCloseEvent *event)
+{
+    if (!confirmClose || forceClose) {
+        QMainWindow::closeEvent(event);
+        return;
+    }
+    event->ignore();
+    if (closeQueued || dialogOpen || failed) return;
+    closeQueued = true;
+    // Leave Qt's closeEvent before notifying Ject; an approved patch can then
+    // issue close() without re-entering Qt's outer close traversal.
+    QTimer::singleShot(0, this, [this] {
+        closeQueued = false;
+        if (isVisible() && !dialogOpen && !failed) sendEvent({}, "close-request");
+    });
+}
+
+void Host::confirm(const QJsonObject &o)
+{
+    if (dialogOpen) bad("a confirmation dialog is already open");
+    using B = QMessageBox::StandardButton;
+    const QHash<QString, B> buttonMap{{"save", B::Save}, {"discard", B::Discard}, {"cancel", B::Cancel}};
+    const auto id = str(o, "id");
+    if (id.isEmpty()) bad("confirm requires a nonempty id");
+    QMessageBox::StandardButtons buttons;
+    for (auto value : array(o, "buttons")) {
+        const auto button = buttonMap.value(value.toString(), B::NoButton);
+        if (button == B::NoButton || buttons.testFlag(button)) bad("invalid or duplicate confirm button");
+        buttons |= button;
+    }
+    if (!buttons.testFlag(B::Cancel)) bad("confirm must include cancel");
+    const auto defaultButton = buttonMap.value(str(o, "default", "cancel"), B::NoButton);
+    if (defaultButton == B::NoButton || !buttons.testFlag(defaultButton)) bad("invalid confirm default");
+    const auto title = str(o, "title", "Confirm");
+    const auto text = str(o, "text");
+    auto *box = new QMessageBox(QMessageBox::Question, title, text, buttons, this);
+    box->setTextFormat(Qt::PlainText);
+    box->setDefaultButton(defaultButton);
+    box->setEscapeButton(B::Cancel);
+    box->setWindowModality(Qt::WindowModal);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    dialogOpen = true;
+    connect(box, &QMessageBox::finished, this, [this, box, id] {
+        const auto clicked = box->standardButton(box->clickedButton());
+        const auto choice = clicked == B::Save ? QStringLiteral("save")
+            : clicked == B::Discard ? QStringLiteral("discard") : QStringLiteral("cancel");
+        // Apply the Ject reply after the modal's close handler has returned.
+        QTimer::singleShot(0, this, [this, id, choice] {
+            dialogOpen = false;
+            if (isVisible()) sendEvent(id, "confirm", choice);
+        });
+    });
+    box->open();
+}
+
 void Host::apply(const QJsonArray &patches)
 {
     for (auto item : patches) {
         auto o = object(item);
         if (o["action"].toString() == "close") {
+            forceClose = true;
             close();
+            forceClose = false;
+            queue.clear();
             return;
+        }
+        if (o["action"].toString() == "confirm") {
+            confirm(o);
+            continue;
         }
         if (o["action"].toString() == "capture") {
             const auto path = str(o, "path");
@@ -183,7 +248,7 @@ void Host::patch(QWidget *w, const QJsonObject &o)
         p->document()->setMarkdown(str(o, "markdown"), QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) | QTextDocument::MarkdownNoHTML);
 }
 
-void Host::sendEvent(const QString &id, const QString &kind)
+void Host::sendEvent(const QString &id, const QString &kind, const QString &choice)
 {
     if (failed) return;
     QJsonObject values;
@@ -196,7 +261,7 @@ void Host::sendEvent(const QString &id, const QString &kind)
     }
     const auto value = values.value(id);
     QJsonObject event {{ "id", id }, {"kind", kind}, {"values", values},
-                       {"text", value.toString(QStringLiteral(""))}, {"index", value.toInt(-1)}, {"checked", value.toBool()}};
+                       {"text", choice.isNull() ? value.toString(QStringLiteral("")) : choice}, {"index", value.toInt(-1)}, {"checked", value.toBool()}};
     if (!queue.isEmpty() && kind == "change" && queue.back()["kind"] == kind && queue.back()["id"] == id)
         queue.back() = event;
     else

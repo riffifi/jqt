@@ -21,16 +21,20 @@ public:
     QWidget *widget(const QString &id) const { return widgets.value(id); }
     bool isBuilt() const { return built; }
     bool isPending() const { return pending; }
+protected:
+    void closeEvent(QCloseEvent *event) override;
 private:
     Callback callback;
     QString failure;
     QHash<QString,QWidget*> widgets;
     QQueue<QJsonObject> queue;
     bool built = false, pending = false, failed = false;
+    bool confirmClose = false, closeQueued = false, forceClose = false, dialogOpen = false;
+    void confirm(const QJsonObject &obj);
     void apply(const QJsonArray &patches);
     void fail(const QString &reason);
     QWidget *build(const QJsonObject &node, int depth);
     void patch(QWidget *w, const QJsonObject &obj);
-    void sendEvent(const QString &name, const QString &kind);
+    void sendEvent(const QString &name, const QString &kind, const QString &choice = {});
     void dispatch();
 };
